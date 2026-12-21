@@ -79,7 +79,7 @@ cargo test --release
 
 - **The submodule comes first.** The server's script tests read the example server in `server-data/`; without it
   they fail with missing files, not with a clear message.
-- On Linux, test the crates that build there: `cargo test --release -p vimp-proto -p vimp-server -p vimp-bot`.
+- On Linux, test the crates that build there: `cargo test --release -p vimp-proto -p vimp-server -p vimp-bot -p vimp-ps5-bridge`.
 - The wire format exists twice, in `proto/` (Rust) and `client/wire.h` (C++). A change to one needs the other, and
   both have tests (`cargo test -p vimp-proto`, and `wire_test` in the client's CMake project).
 - A pull request runs `.github/workflows/test.yml`: the Linux tests above, `client/integrity_test.cpp` built with
@@ -168,6 +168,7 @@ VI-MP/
 |-- cli/            vimp.exe: the launcher window and the `vimp` command line
 |-- launcher/       the launcher's page (HTML, CSS, JS)
 |-- bot/            vimp-bot, test players
+|-- ps5/            vimp-ps5-bridge, a jailbroken PS5's player in a server (docs/PS5.md)
 |-- packaging/      what the release zip adds: server.cfg.example, README-RELEASE.txt
 |-- examples/       other ways to run the server (Pterodactyl)
 |-- tools/          build, install, fetch ViceHook, libopus and V8, package a release, test scripts

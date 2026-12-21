@@ -1,0 +1,13 @@
+[package]
+name = "vimp-ps5-bridge"
+# Not shipped in a release yet, so outside the release's version bump. Its HELLO says the version of vimp-proto.
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Joins a VI:MP server for a player on a jailbroken PS5 and relays the game's state both ways."
+
+[dependencies]
+vimp-proto = { path = "../proto" }
+
+[dev-dependencies]
+vimp-server = { path = "../server" }

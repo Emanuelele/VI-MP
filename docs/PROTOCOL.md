@@ -320,6 +320,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 64 | HELLO_PLATES | empty | client after WELCOME, server replies empty before the first PLATE node. Without an answer clients keep plate changes local. Legacy peers receive no plate nodes. |
 | 65 | HELLO_DEFORMATION | empty | Client after HELLO_VEHICLES, then server reply. |
 | 66 | DEFORMATION | u16 vehicle net, u16 owner epoch, u32 revision, VDF1 bytes | Both ways after HELLO_DEFORMATION. See [Vehicle deformation](#vehicle-deformation). |
+| 67 | HELLO_PLATFORM | u8 platform (1 a PS5 through `vimp-ps5-bridge`), string the program and its release | client after WELCOME, only when its game is not the PC's ([PS5.md](PS5.md)). The server logs it, gives scripts `Player(id).state.platform` ("ps5"), and does not wait for a file report (HELLO_INTEGRITY) that such a game cannot make. No answer; a PC client never says it, and an older server ignores it. |
 
 Chat: the server cleans each line (control characters and new lines become spaces, runs of spaces fold, at most
 150 characters), lets a player send at most 5 lines in 5 s (past that it answers that player alone with a server

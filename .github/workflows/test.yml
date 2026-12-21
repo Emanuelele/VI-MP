@@ -43,7 +43,7 @@ jobs:
 
       # The server's tests read the example server in server-data/ (the submodule above).
       - name: cargo test
-        run: cargo test --release --locked -p vimp-proto -p vimp-server -p vimp-bot
+        run: cargo test --release --locked -p vimp-proto -p vimp-server -p vimp-bot -p vimp-ps5-bridge
 
       # docs/SYNC-STATUS.md is vimp.app/status: a row it cannot read stops the deploy of the whole site.
       - name: The sync status list reads

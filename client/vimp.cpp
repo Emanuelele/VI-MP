@@ -530,6 +530,7 @@ void reset();
 }
 namespace vsync {  // vehsync.h
 void onNode(uint16_t net, uint16_t version, const std::vector<uint8_t>& d);
+void onHit(uint16_t net, uint8_t windows, uint8_t tyres);
 void forget(uint16_t net);
 void reset();
 }
@@ -1645,6 +1646,11 @@ struct Remote {
     int crouchBone = -2;
     int crouchWay = 0;
     bool crouchChecked = false;
+    // TASK_SET_CROUCH_MOVEMENT, the game's own crouched walk (animsync.h): 0 not yet seen, 1 lowers this body's head,
+    // 2 does not (the motion states below then); whether it is on, and when its head is checked.
+    int crouchTask = 0;
+    bool crouchTaskOn = false;
+    uint64_t crouchTaskCheckAt = 0, crouchTaskCheckUntil = 0;
     crouch::Verify crouchVerify;
     uint64_t crouchCheckUntil = 0;
     uint64_t crouchAt = 0, crouchCheckAt = 0;
@@ -1655,6 +1661,8 @@ struct Remote {
     bool meleeOn = false;
     uint64_t meleeAt = 0, meleeTasked = 0;
     uint64_t meleeHoldUntil = 0;       // melee_guarded: no fighting AI on this copy until then (it grabbed us)
+    bool meleeLeashed = false;         // fighting, but walking back to its pose (anim::meleeLeashed)
+    uint32_t meleeLeashes = 0;
     uint32_t moveCheck = 0;            // a move just given to the copy (melee action hash): whether it plays, at moveCheckAt
     uint64_t moveCheckAt = 0;
     anim::Controls controls;           // a vehicle: its driver's controls (NODE_CONTROLS)
@@ -2220,6 +2228,7 @@ extern bool g_typing, g_menuOpen, g_consoleOpen;  // who has the keyboard (ui.h)
 bool g_srvVehicles = false;  // the server answered HELLO_VEHICLES
 bool g_srvParks = false;     // ... and said it takes KIND_PARK (a car we leave behind stays, kept by it)
 bool g_srvPushes = false;    // ... and said it takes KIND_PUSH (a car no one drives is ours while we push it)
+bool g_srvVehHits = false;   // the server answered HELLO_VEH_HITS: windows and tyres we break on a copy go to its owner
 struct VehInfo {
     uint16_t owner = 0, epoch = 0;   // owner 0: the server keeps it, still
     std::map<int8_t, uint16_t> seats;  // seat -> player
@@ -2604,6 +2613,15 @@ bool vehicleBlob(uint8_t kind, const std::vector<uint8_t>& b, uint64_t now) {
         g_srvVehicles = true;
         g_srvParks = parks;
         g_srvPushes = pushes;
+        return true;
+    }
+    if (kind == KIND_HELLO_VEH_HITS) {
+        if (b.empty() && !g_srvVehHits) logf("veh hits: the server passes windows and tyres we break on a car to its owner");
+        if (b.empty()) g_srvVehHits = true;
+        return true;
+    }
+    if (kind == KIND_VEH_HIT) {
+        if (b.size() >= 4) vsync::onHit(rd16(b, 0), b[2], b[3]);
         return true;
     }
     if (kind == 11) {
@@ -3515,10 +3533,13 @@ void onDatagram(const uint8_t* b, size_t n, uint64_t now) {
             g_srvVehicles = false;               // until this server answers:
             g_srvParks = false;
             g_srvPushes = false;
+            g_srvVehHits = false;
             g_deferredVehicleGrants.clear();
             g_vehInfo.clear();
             g_netOwner.clear();
             sendBlob(10, {});                    // KIND_HELLO_VEHICLES: we take vehicles handed over
+            if (g_cfg.vehState && g_cfg.vehParts)
+                sendBlob(KIND_HELLO_VEH_HITS, {});  // we tell a car's owner what we break on it, and break what we are told
             deformationsync::hello();
             csync::hello();                      // KIND_HELLO_COMBAT: we report hits and take hurts
             drops::hello();                      // KIND_HELLO_DROPS: weapons on the ground
@@ -3913,11 +3934,11 @@ std::string flagText(uint8_t f) {
     static const char* gait[] = {"still", "walk", "run", "sprint"};
     std::string s = gait[f & GAIT_MASK];
     if (f & F_JUMP) s += "+jump";
-    if (f & F_FALL) s += "+cae";
-    if (f & F_DUCK) s += "+agachado";
-    if (f & F_VEHICLE) s += "+vehiculo";
-    if (f & F_SWIM) s += "+nada";
-    if (f & F_CLIMB) s += "+trepa";
+    if (f & F_FALL) s += "+fall";
+    if (f & F_DUCK) s += "+crouch";
+    if (f & F_VEHICLE) s += "+vehicle";
+    if (f & F_SWIM) s += "+swim";
+    if (f & F_CLIMB) s += "+climb";
     return s;
 }
 
@@ -4281,6 +4302,9 @@ void resetCrouchBody(Remote& rm) {
     rm.crouchBone = -2;
     rm.crouchWay = 0;
     rm.crouchChecked = false;
+    rm.crouchTask = 0;
+    rm.crouchTaskOn = false;
+    rm.crouchTaskCheckAt = rm.crouchTaskCheckUntil = 0;
     rm.crouchVerify = {};
     rm.crouchState = 0;
     rm.crouchAt = rm.crouchCheckAt = rm.crouchCheckUntil = 0;
@@ -6084,7 +6108,7 @@ void drive(uint16_t id, Remote& rm, uint64_t now) {
 
     // Stances (down, ducking, climbing) and punches: while one plays, no walk order and no placing.
     if (stanceRemote(id, rm, p, now)) return;
-    if (meleeRemote(id, rm, now)) return;
+    if (meleeRemote(id, rm, p.pos, now)) return;
 
     // Where it is and how fast it falls (for blend: the vertical speed stays the game's).
     float zVel = 0;

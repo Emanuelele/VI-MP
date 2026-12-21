@@ -274,7 +274,32 @@ int wmain(int argc, wchar_t** argv) {
                 v.detail = "Your application is still under review. Please check your email for an invitation before joining again.\n"
                            "Reference: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
                 v.log = {"Connecting to 192.0.2.1:7788", "Sending handshake...", "Checking application status..."};
+                v.before = 1;  // refused by the server's checks
             }
+            joinScreen(v);
+        } else if (scene == 24) {
+            // A server banner (load_server_banner): a made-up 1280x400 picture, as the client saves the server's.
+            static int tex = -1;
+            if (pass == 0) {
+                Gdiplus::Bitmap b(1280, 400, PixelFormat32bppARGB);
+                Gdiplus::Graphics bg(&b);
+                Gdiplus::LinearGradientBrush lg(Gdiplus::Point(0, 0), Gdiplus::Point(1280, 400), Gdiplus::Color(255, 255, 79, 139),
+                                                Gdiplus::Color(255, 40, 170, 210));
+                bg.FillRectangle(&lg, 0, 0, 1280, 400);
+                Gdiplus::FontFamily fam(L"Segoe UI");
+                Gdiplus::Font f(&fam, 120, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+                Gdiplus::SolidBrush wb(Gdiplus::Color(235, 255, 255, 255));
+                bg.DrawString(L"LEONIDA RP", -1, &f, Gdiplus::PointF(70, 110), &wb);
+                const std::wstring path = kit::g_tmp + L"\\preview-banner.png";
+                b.Save(path.c_str(), &kit::g_png, nullptr);
+                tex = createTexture(kit::narrow(path).c_str());
+            }
+            JoinScreenView v{2, "Leonida Roleplay · 190.12.44.7:7788", "Alex", "DOWNLOADING RESOURCES", "sessionmanager/shared.lua", 0.54f, 3,
+                             {"Connecting to 190.12.44.7:7788", "Sending handshake...", "Requesting resources...",
+                              "Downloading sessionmanager/fxmanifest.lua", "Downloading sessionmanager/shared.lua"}};
+            v.banner = tex;
+            v.bannerW = 1280;
+            v.bannerH = 400;
             joinScreen(v);
         } else if (scene == 21) {
             joinScreen({2, "Leonida Roleplay · 190.12.44.7:7788", "Alex", "DOWNLOADING RESOURCES", "sessionmanager/shared.lua", 0.54f, 3,

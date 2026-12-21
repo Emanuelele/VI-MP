@@ -20,6 +20,8 @@ namespace Gdiplus { using std::max; using std::min; }
 #pragma warning(pop)
 #pragma comment(lib, "gdiplus.lib")
 
+#include "joinsteps.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -629,7 +631,34 @@ struct JoinScreenView {
     float progress = 0.f;
     size_t resourceCount = 0;
     std::vector<std::string> log;
+    // A refusal (phase 5): the phase it came after, for the step it is marked at (joinsteps.h).
+    int before = -1;
+    // The server's banner (joinsteps.h): its texture, -1 for none; its size in pixels; how far it has faded in.
+    int banner = -1;
+    uint32_t bannerW = 0, bannerH = 0;
+    float bannerAlpha = 1.f;
 };
+
+// The four steps of a join, under the title: done, the one it is at, those to come, or where a refusal came.
+inline void joinSteps(float x, float y, float w, int phase, int before) {
+    const auto st = joinsteps::states(phase, before);
+    const float seg = w / joinsteps::kSteps, d = u(9), size = u(13);
+    const float pulse = 0.55f + 0.45f * std::fabs(std::sin(static_cast<float>(g_now % 1400) / 1400.f * 3.14159f));
+    for (int i = 0; i < joinsteps::kSteps; ++i) {
+        const float sx = x + seg * static_cast<float>(i);
+        const auto s = st[static_cast<size_t>(i)];
+        const uint32_t c = s == joinsteps::DONE ? kOk : (s == joinsteps::NOW ? kFlamingo : (s == joinsteps::FAILED ? kDanger : kMist2));
+        dot(sx + d / 2, y + u(8), d, c, s == joinsteps::NOW ? pulse : (s == joinsteps::TODO ? 0.5f : 1.f));
+        const float tx = sx + d + u(8);
+        const std::string label = joinsteps::name(i);
+        text(label, tx, y, size, BOLD, s == joinsteps::TODO ? kMist2 : kSand, 1, 0, false, 100);
+        // The line to the next step: green once this one is done.
+        if (i + 1 < joinsteps::kSteps) {
+            const float lx = tx + measure(label, size, BOLD, 100) + u(10), rx = sx + seg - u(10);
+            if (rx > lx) rect(lx, y + u(8), rx - lx, u(2), s == joinsteps::DONE ? kOk : kNight2, s == joinsteps::DONE ? 0.8f : 1.f);
+        }
+    }
+}
 
 inline std::string shortJoinPath(const std::string& s, size_t max = 72) {
     if (s.size() <= max) return s;
@@ -653,7 +682,10 @@ inline void joinScreen(const JoinScreenView& v) {
     constexpr size_t logLines = 7;
     const size_t rows = refused ? std::min(logLines, v.log.size()) : logLines;
     const float logH = rows ? u(52) + static_cast<float>(rows) * u(24) : 0;
-    const float h = band + headH + (refused ? 0 : u(98)) + statusH + logH + pad;
+    float bannerDrawnW = 0;
+    const float bannerH = v.banner >= 0 ? joinsteps::bannerHeight(w, v.bannerW, v.bannerH, u(260), bannerDrawnW) : 0;
+    const float stepsH = u(40);
+    const float h = band + bannerH + headH + stepsH + (refused ? 0 : u(98)) + statusH + logH + pad;
     const float x = std::round((W - w) / 2);
     const float y = std::round((H - h) / 2);
     const uint32_t accent = v.phase == 5 ? kDanger : kFlamingo;
@@ -662,6 +694,12 @@ inline void joinScreen(const JoinScreenView& v) {
     rect(x, y, w, h, kNight0, 0.94f);
     stripe(x, y, w, band);
     float ty = y + band;
+    // The server's banner, the whole width (narrower and centred when it would be too high).
+    if (bannerH > 0) {
+        const float bx = std::round(x + (w - bannerDrawnW) / 2);
+        drawImage(v.banner, bx / W, ty / H, bannerDrawnW / W, bannerH / H, std::clamp(v.bannerAlpha, 0.f, 1.f));
+        ty += bannerH;
+    }
     logo(x + w - pad - logoWidth(u(20)), ty + u(14), u(20), kMist2, true);
 
     const std::string mode =
@@ -675,6 +713,8 @@ inline void joinScreen(const JoinScreenView& v) {
         text(v.player, x + pad + measure(v.server, u(18), SEMI, 20) + u(14), ty + u(78), u(16), SEMI, kMist2, 1, 0, false, 20);
 
     ty += headH;
+    joinSteps(x + pad, ty, inner, v.phase, v.before);
+    ty += stepsH;
     // A full progress bar on a refusal looks like a successful join.
     if (!refused) {
         rect(x + pad, ty, inner, 1, kNight2, 1);

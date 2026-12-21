@@ -233,6 +233,84 @@ chatcmd::ServerChat serverChat() {
     return g_srvChat;
 }
 
+// ---- the server's banner on the join screen (joinsteps.h) ------------------------------------------------
+// The picture the server lists show (load_server_banner), asked as the join screen opens: info.json says whether there
+// is one ("bannerVersion"), then /banner.png, off the game's thread. The game's thread makes it a texture.
+std::mutex g_bannerMu;
+std::wstring g_bannerFile;  // saved, waiting for its texture
+uint32_t g_bannerW = 0, g_bannerH = 0;
+int g_bannerTex = -1;
+uint64_t g_bannerAt = 0;    // when its texture was made: it fades in
+std::string g_bannerFor;    // the server it was asked of (game thread)
+
+// One HTTP/1.0 GET to the server's TCP port: the whole answer, at most `most` bytes ("" when it does not answer).
+std::string httpGet(const std::string& host, const std::string& port, const char* path, size_t most) {
+    std::string out;
+    addrinfo hints{}, *res = nullptr;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) return out;
+    SOCKET sk = socket(res->ai_family, SOCK_STREAM, IPPROTO_TCP);
+    if (sk != INVALID_SOCKET) {
+        DWORD to = 2500;
+        setsockopt(sk, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&to), sizeof to);
+        setsockopt(sk, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&to), sizeof to);
+        if (connect(sk, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0) {
+            const std::string req = std::string("GET ") + path + " HTTP/1.0\r\nHost: vimp\r\nConnection: close\r\n\r\n";
+            send(sk, req.data(), static_cast<int>(req.size()), 0);
+            char buf[8192];
+            int n;
+            while (out.size() < most && (n = recv(sk, buf, sizeof buf, 0)) > 0) out.append(buf, n);
+        }
+        closesocket(sk);
+    }
+    freeaddrinfo(res);
+    return out;
+}
+
+void askBanner() {
+    if (g_bannerFor == g_cfg.server || kit::g_tmp.empty()) return;
+    g_bannerFor = g_cfg.server;
+    {
+        std::lock_guard<std::mutex> lk(g_bannerMu);
+        g_bannerFile.clear();
+        g_bannerTex = -1;  // another server's (a new join from the lobby)
+    }
+    std::string host = g_cfg.server, port = "7788";
+    size_t colon = host.rfind(':');
+    if (colon != std::string::npos && host.find(':') == colon) { port = host.substr(colon + 1); host = host.substr(0, colon); }
+    const std::wstring dir = kit::g_tmp;
+    std::thread([host, port, dir] {
+        std::string info, png;
+        if (!joinsteps::httpBody(httpGet(host, port, "/info.json", 32768), info)) return;  // the version check logs it
+        const std::string ver = joinsteps::bannerVersion(info);
+        if (ver.empty()) {
+            logf("join screen: the server has no banner (load_server_banner)");
+            return;
+        }
+        uint32_t w = 0, h = 0;
+        if (!joinsteps::httpBody(httpGet(host, port, "/banner.png", joinsteps::kBannerMaxBytes + 4096), png) || !joinsteps::bannerOk(png, w, h)) {
+            logf("join screen: the server's banner did not come whole (%zu bytes), none shown", png.size());
+            return;
+        }
+        const std::wstring file = dir + L"\\banner-" + kit::wide(ver) + L".png";
+        HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD wrote = 0;
+        const bool saved = f != INVALID_HANDLE_VALUE && WriteFile(f, png.data(), static_cast<DWORD>(png.size()), &wrote, nullptr) &&
+                           wrote == png.size();
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        if (!saved) {
+            logf("join screen: cannot save the server's banner in %s", kit::narrow(file).c_str());
+            return;
+        }
+        logf("join screen: the server's banner, %ux%u", w, h);
+        std::lock_guard<std::mutex> lk(g_bannerMu);
+        g_bannerFile = file;
+        g_bannerW = w;
+        g_bannerH = h;
+    }).detach();
+}
+
 // ---- join / load screen (FiveM-style, full screen) ---------------------------------------------------
 uint64_t g_joinHideAfter = 0;
 // Set once the join screen has closed with the player in the world. From then on it does not come back for this
@@ -269,10 +347,27 @@ bool joinScreenOpen(Ped me, bool meValid, uint64_t now) {
     return false;
 }
 
+// The last phase the join screen showed before a refusal: the step it marks.
+int g_joinPhase = -1;
+
 void drawJoinScreen(Ped me, bool meValid, uint64_t now) {
     kit::JoinScreenView j;
     j.server = g_cfg.server;
     j.player = g_cfg.name;
+    askBanner();
+    {
+        std::lock_guard<std::mutex> lk(g_bannerMu);
+        if (!g_bannerFile.empty() && g_bannerTex < 0) {
+            g_bannerTex = createTexture(kit::narrow(g_bannerFile).c_str());
+            g_bannerAt = now;
+            if (g_bannerTex < 0) logf("join screen: the game did not take the server's banner as a picture");
+            g_bannerFile.clear();
+        }
+        j.banner = g_bannerTex;
+        j.bannerW = g_bannerW;
+        j.bannerH = g_bannerH;
+        j.bannerAlpha = std::min(1.0f, static_cast<float>(now - g_bannerAt) / 300.0f);
+    }
     scripts::JoinProgress jp;
     if (g_cfg.scripts) jp = scripts::joinProgress();
     j.log = jp.log;
@@ -322,6 +417,8 @@ void drawJoinScreen(Ped me, bool meValid, uint64_t now) {
         j.progress = worldReady(me, meValid) ? 0.97f : 0.88f;
         if (j.log.empty()) j.log.push_back("Handshake complete");
     }
+    if (j.phase == 5) j.before = g_joinPhase;
+    else g_joinPhase = j.phase;
     kit::joinScreen(j);
 }
 

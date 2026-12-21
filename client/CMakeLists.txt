@@ -458,6 +458,10 @@ target_compile_options(scripterror_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(chatcmd_test chatcmd_test.cpp)
 target_compile_options(chatcmd_test PRIVATE /W4 /EHsc /utf-8)
 
+# joinsteps_test: the join screen's steps and the server banner's checks (joinsteps.h), no game.
+add_executable(joinsteps_test joinsteps_test.cpp)
+target_compile_options(joinsteps_test PRIVATE /W4 /EHsc /utf-8)
+
 # ui_preview: the in-game interface (ui_kit.h) drawn on a picture, no game (see ui_preview.cpp).
 add_executable(ui_preview ui_preview.cpp ui_fonts.rc)
 target_compile_options(ui_preview PRIVATE /W4 /EHsc /utf-8)

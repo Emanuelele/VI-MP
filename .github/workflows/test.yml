@@ -122,6 +122,11 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/handheld_test" client/handheld_test.cpp
           "$RUNNER_TEMP/handheld_test"
 
+      - name: Join screen steps and server banner (offline)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/joinsteps_test" client/joinsteps_test.cpp
+          "$RUNNER_TEMP/joinsteps_test"
+
       - name: Resource vehicle request lifecycle (offline)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/scriptvehiclejobs_test" client/scriptvehiclejobs_test.cpp
